@@ -724,11 +724,11 @@
       .burst-p {
         position: absolute; z-index: 7; pointer-events: none;
         transform: translate(-50%, -50%);
-        animation: burst-fly 0.78s ease-out both;
+        animation: burst-fly 0.85s ease-out both;
         will-change: transform, opacity;
       }
       .burst-p svg { display: block; width: 100%; height: 100%; }
-      .burst-p.bubble { border-radius: 50%; border: 2.5px solid var(--c, #ff8fab); background: rgba(255,255,255,0.35); }
+      .burst-p.bubble { border-radius: 50%; border: 2.5px solid var(--c, #ff8fab); background: rgba(255,255,255,0.25); }
       @keyframes burst-fly {
         0% { transform: translate(-50%, -50%) scale(0.35) rotate(0deg); opacity: 0; }
         22% { opacity: 1; }
@@ -743,26 +743,14 @@
       }
       .twinkle-p svg {
         display: block; width: 100%; height: 100%;
-        filter: drop-shadow(0 0 5px rgba(255, 190, 60, 0.85));
+        filter: drop-shadow(0 0 4px rgba(255, 180, 30, 0.55));
       }
       @keyframes twinkle-pop {
         0% { transform: translate(-50%, -50%) scale(0) rotate(-35deg); opacity: 0; }
         32% { opacity: 1; }
-        45% { transform: translate(-50%, -54%) scale(1.18) rotate(8deg); opacity: 1; }
-        70% { transform: translate(-50%, -62%) scale(0.82) rotate(24deg); opacity: 0.95; }
-        100% { transform: translate(-50%, -78%) scale(0) rotate(45deg); opacity: 0; }
-      }
-      /* soft gold ring expanding from the middle of a finished region */
-      .spark-ring {
-        position: absolute; z-index: 7; pointer-events: none;
-        border-radius: 50%; border: 3.5px solid var(--c, #ffb020);
-        box-shadow: 0 0 14px rgba(255, 190, 60, 0.65), inset 0 0 12px rgba(255, 210, 90, 0.5);
-        transform: translate(-50%, -50%) scale(0.25);
-        animation: ring-grow 0.68s ease-out both;
-      }
-      @keyframes ring-grow {
-        0% { transform: translate(-50%, -50%) scale(0.25); opacity: 0.95; }
-        100% { transform: translate(-50%, -50%) scale(1.7); opacity: 0; }
+        45% { transform: translate(-50%, -52%) scale(1.05) rotate(8deg); opacity: 1; }
+        70% { transform: translate(-50%, -56%) scale(0.8) rotate(24deg); opacity: 0.9; }
+        100% { transform: translate(-50%, -64%) scale(0) rotate(45deg); opacity: 0; }
       }
       /* big finish: mascot pops in with a zhuyin praise card */
       .celebrate {
@@ -803,11 +791,9 @@
       .celebrate-stars svg:nth-child(2) { animation-delay: 0.18s; transform: scale(1.25); }
       .celebrate-stars svg:nth-child(3) { animation-delay: 0.36s; }
       @keyframes star-twinkle { from { opacity: 0.55; } to { opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) {
-        .burst-p, .twinkle-p, .spark-ring { display: none; }
-        .celebrate.show .celebrate-card, .celebrate-card img, .celebrate-stars svg { animation: none; }
-        .celebrate-card { transform: none; }
-      }
+      /* reward effects stay on even under prefers-reduced-motion: for
+         this preschool game the sparkle IS the feedback the child
+         asked for, so it is never switched off by a system setting */
 
 
       /* Tablet landscape: canvas as large as the height allows, and every
@@ -1253,7 +1239,10 @@
           hint.textContent = "選顏色，點圖案裡面填色！";
         }
       }
-      var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      /* Reward sparkles/sound are the core feedback of this preschool
+         game, so they stay ON even if the device asks for reduced
+         motion (that setting used to hide every effect on phones). */
+      var reducedMotion = false;
 
       function currentColor() { return COLORS[colorIndex].hex; }
 
@@ -1268,10 +1257,34 @@
             if (!AC) return null;
             audioCtx = new AC();
           }
-          if (audioCtx.state === "suspended") audioCtx.resume();
+          /* iOS Safari also uses an "interrupted" state (calls, tab
+             switches); resume from anything that is not running */
+          if (audioCtx.state !== "running") {
+            var pr = audioCtx.resume();
+            if (pr && pr.catch) pr.catch(function () {});
+          }
           return audioCtx;
         } catch (e) { return null; }
       }
+      /* Unlock audio inside a real user gesture: create/resume the
+         context and play a silent buffer, which is what iOS Safari
+         requires before later scheduled chimes can be heard. Runs on
+         every tap (cheap once running), so sound survives the
+         context being interrupted between regions. */
+      function unlockAudio() {
+        var ctx = ensureAudio();
+        if (!ctx) return;
+        try {
+          var buf = ctx.createBuffer(1, 1, 22050);
+          var src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch (e) { /* ignore */ }
+      }
+      document.addEventListener("pointerdown", unlockAudio, true);
+      document.addEventListener("touchend", unlockAudio, true);
+      document.addEventListener("click", unlockAudio, true);
       function playNote(idx, delay) {
         var ctx = ensureAudio();
         if (!ctx) return;
@@ -1283,7 +1296,7 @@
           osc.type = "sine";
           osc.frequency.setValueAtTime(freq, t);
           gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.22, t + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
           osc.connect(gain).connect(ctx.destination);
           osc.start(t);
@@ -1318,7 +1331,7 @@
         var ctx = ensureAudio();
         if (!ctx) return;
         try {
-          var t = ctx.currentTime + 0.01;
+          var t = ctx.currentTime + (ctx.state === "running" ? 0.01 : 0.09);
           var f = pentaFreq(step);
           /* a gentle upward sweep, like a wand waving over the region */
           var gliss = ctx.createOscillator();
@@ -1333,13 +1346,13 @@
           gliss.start(t);
           gliss.stop(t + 0.24);
           /* the chime itself: root, fifth and octave shimmering up */
-          chimeTone(ctx, f, t + 0.02, 0.12, 0.55, "triangle");
-          chimeTone(ctx, f * 1.498, t + 0.07, 0.06, 0.6);
-          chimeTone(ctx, f * 2, t + 0.12, 0.055, 0.75);
-          chimeTone(ctx, f * 3.01, t + 0.18, 0.022, 0.85);
+          chimeTone(ctx, f, t + 0.02, 0.11, 0.7, "triangle");
+          chimeTone(ctx, f * 1.498, t + 0.07, 0.055, 0.75);
+          chimeTone(ctx, f * 2, t + 0.12, 0.045, 0.9);
+          chimeTone(ctx, f * 3.01, t + 0.18, 0.02, 1.0);
           if (big) {
-            chimeTone(ctx, f * 2.52, t + 0.17, 0.04, 0.8);
-            chimeTone(ctx, f * 4, t + 0.24, 0.016, 0.9);
+            chimeTone(ctx, f * 2.52, t + 0.17, 0.035, 0.95);
+            chimeTone(ctx, f * 4, t + 0.24, 0.015, 1.05);
           }
         } catch (e) { /* sound is a bonus, never break painting */ }
       }
@@ -1373,7 +1386,7 @@
          is never required to finish. */
       var STAR_PATH = "M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z";
       var SPARK_PATH = "M12 1c1.3 6.7 4.3 9.7 11 11-6.7 1.3-9.7 4.3-11 11C10.7 16.3 7.7 13.3 1 12 7.7 10.7 10.7 7.7 12 1z";
-      function burstAt(clientX, clientY, color, count) {
+      function burstAt(clientX, clientY, color, count, spread) {
         if (reducedMotion) return;
         var rect = stage.getBoundingClientRect();
         var cx = clientX - rect.left;
@@ -1384,9 +1397,9 @@
           var el = document.createElement("span");
           var kind = i % 4; /* sparkle, star, bubble, sparkle */
           var bubble = kind === 2;
-          var size = (kind === 1 ? 14 : 17) + Math.random() * 16;
+          var size = (kind === 1 ? 12 : 15) + Math.random() * 10;
           var angle = (i / n) * Math.PI * 2 + Math.random() * 0.7;
-          var dist = 42 + Math.random() * 64;
+          var dist = (spread || 44) * (0.45 + Math.random() * 0.55);
           var delay = i * 16;
           el.className = "burst-p" + (bubble ? " bubble" : "");
           el.style.left = cx + "px";
@@ -1395,7 +1408,7 @@
           el.style.height = size + "px";
           el.style.animationDelay = delay + "ms";
           el.style.setProperty("--dx", Math.cos(angle) * dist + "px");
-          el.style.setProperty("--dy", Math.sin(angle) * dist - 22 + "px");
+          el.style.setProperty("--dy", Math.sin(angle) * dist - 10 + "px");
           el.style.setProperty("--rot", (Math.random() * 160 - 80) + "deg");
           el.style.setProperty("--c", palette[i % palette.length]);
           if (!bubble) {
@@ -1403,11 +1416,11 @@
               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
               (kind === 1 ? STAR_PATH : SPARK_PATH) +
               '" fill="' + palette[i % palette.length] +
-              '" stroke="rgba(190,130,30,0.45)" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+              '" stroke="rgba(190,130,30,0.65)" stroke-width="1.6" stroke-linejoin="round"/></svg>';
           }
           stage.appendChild(el);
           (function (node, d) {
-            setTimeout(function () { node.remove(); }, 900 + d);
+            setTimeout(function () { node.remove(); }, 950 + d);
           })(el, delay);
         }
       }
@@ -1425,38 +1438,26 @@
         el.style.width = size + "px";
         el.style.height = size + "px";
         el.style.animationDelay = delay + "ms";
-        el.style.setProperty("--dur", (620 + Math.random() * 380) + "ms");
+        el.style.setProperty("--dur", (700 + Math.random() * 300) + "ms");
         el.innerHTML =
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + SPARK_PATH +
           '" fill="' + color +
-          '" stroke="rgba(190,130,30,0.5)" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+          '" stroke="rgba(190,130,30,0.65)" stroke-width="1.5" stroke-linejoin="round"/></svg>';
         stage.appendChild(el);
-        setTimeout(function () { el.remove(); }, 1150 + delay);
-      }
-      function ringAt(clientX, clientY, color, size) {
-        if (reducedMotion) return;
-        var rect = stage.getBoundingClientRect();
-        var el = document.createElement("span");
-        el.className = "spark-ring";
-        el.style.left = (clientX - rect.left) + "px";
-        el.style.top = (clientY - rect.top) + "px";
-        el.style.width = size + "px";
-        el.style.height = size + "px";
-        el.style.setProperty("--c", color);
-        stage.appendChild(el);
-        setTimeout(function () { el.remove(); }, 720);
+        setTimeout(function () { el.remove(); }, 1100 + delay);
       }
       function hideHint() { hint.classList.add("gone"); }
 
-      /* ---- every finished region sparkles ----
-         Tap-fill finishes a region instantly; brushing finishes it once
-         most of it is coloured. Either way the child gets the same
-         reward: a rising wind-chime sparkle, twinkles across the
-         region's surface, a gold ring, and the region itself glowing
-         and bouncing a little — so finishing one area feels like an
-         achievement worth repeating on the next. Recolouring a region
-         that is already done sparkles smaller, at the same pitch. */
-      var DONE_COVERAGE = 0.55;
+      /* ---- finishing a region sparkles, gently ----
+         The reward fires only when a region is truly finished for the
+         first time: tap-fill completing a new region, or brushing a
+         region to 85%+ coverage. Ordinary brush strokes, tapping an
+         already-filled region, and recolouring a finished region get
+         no effect and no chime. The sparkle itself stays small and
+         inside the region — a few tiny twinkles on its surface, a
+         faint gold glow under the lines, and a soft rising chime —
+         so it never covers the picture. */
+      var DONE_COVERAGE = 0.85;
       var glowCanvas = document.getElementById("glowCanvas");
       var gctx = glowCanvas.getContext("2d");
       var sparkleStreak = 0;
@@ -1503,18 +1504,18 @@
         }
         ctx.putImageData(img, 0, 0);
         var tiny = document.createElement("canvas");
-        tiny.width = 110;
-        tiny.height = 110;
+        tiny.width = 160;
+        tiny.height = 160;
         var tctx = tiny.getContext("2d");
         tctx.imageSmoothingEnabled = true;
-        tctx.drawImage(c, 0, 0, 110, 110);
+        tctx.drawImage(c, 0, 0, 160, 160);
         var out = document.createElement("canvas");
         out.width = S;
         out.height = S;
         var octx = out.getContext("2d");
         octx.imageSmoothingEnabled = true;
-        octx.drawImage(tiny, 0, 0, S, S); /* gold halo */
-        octx.globalAlpha = 0.55;
+        octx.drawImage(tiny, 0, 0, S, S); /* soft gold halo, kept near the region */
+        octx.globalAlpha = 0.5;
         octx.drawImage(c, 0, 0); /* brighter core */
         return out;
       }
@@ -1536,8 +1537,8 @@
         if (reducedMotion || !silhouette) return;
         if (glowRaf) cancelAnimationFrame(glowRaf);
         var start = performance.now();
-        var dur = 700;
-        var peak = areaFrac > 0.4 ? 0.3 : 0.52;
+        var dur = 900;
+        var peak = areaFrac > 0.4 ? 0.2 : 0.36;
         function frame(now) {
           var t = (now - start) / dur;
           if (t >= 1) {
@@ -1545,8 +1546,9 @@
             glowRaf = null;
             return;
           }
+          /* one faint golden pulse inside the region */
           var wave = Math.sin(Math.PI * t);
-          var scale = 1 + 0.038 * wave;
+          var scale = 1 + 0.015 * wave;
           gctx.clearRect(0, 0, 1000, 1000);
           gctx.save();
           gctx.translate(cx, cy);
@@ -1560,20 +1562,22 @@
         glowRaf = requestAnimationFrame(frame);
       }
       /* opts: { color, cx, cy (centroid in 1000-space), samples,
-                 silhouette, areaFrac, big } */
+                 silhouette, areaFrac } — called only for a region that
+                 has just been finished for the first time */
       function celebrateRegionDone(opts) {
-        playSparkle(sparkleStep(opts.big), opts.big);
+        playSparkle(sparkleStep(true), true);
         glowPulse(opts.silhouette, opts.cx, opts.cy, opts.areaFrac || 0);
         var center = toClient(opts.cx, opts.cy);
         var stageRect = stage.getBoundingClientRect();
-        var ringSize = Math.max(70, Math.min(190,
-          stageRect.width * (0.16 + (opts.areaFrac || 0) * 0.5)));
-        ringAt(center.x, center.y, "#ffb020", opts.big ? ringSize : ringSize * 0.7);
-        burstAt(center.x, center.y, opts.color, opts.big ? 16 : 9);
+        /* keep the little burst inside the region: its hop scales with
+           the region's size and never exceeds a short distance */
+        var spread = Math.max(18, Math.min(52,
+          Math.sqrt(opts.areaFrac || 0.01) * stageRect.width * 0.42));
+        burstAt(center.x, center.y, opts.color, 8, spread);
         var samples = opts.samples || [];
         if (samples.length) {
           var colors = ["#ffd93d", "#ffffff", opts.color, "#ff8fab", "#74c0fc"];
-          var n = Math.min(samples.length, opts.big ? 15 : 8);
+          var n = Math.min(samples.length, 10);
           var used = {};
           for (var i = 0; i < n; i++) {
             var idx = Math.floor(Math.random() * samples.length);
@@ -1581,7 +1585,7 @@
             used[idx] = true;
             var pt = toClient(samples[idx][0], samples[idx][1]);
             twinkleAt(pt.x, pt.y, colors[i % colors.length],
-              17 + Math.random() * 19, Math.floor(Math.random() * 330));
+              14 + Math.random() * 12, Math.floor(Math.random() * 320));
           }
         }
       }
@@ -1668,7 +1672,7 @@
           var off = y * 1000;
           for (var x = 2; x < 1000; x += 4) {
             var label = rd.labels[off + x];
-            if (!label || rd.border[label] || rd.sizes[label] < 80) continue;
+            if (!label || rd.sizes[label] < 80) continue;
             total[label] = (total[label] || 0) + 1;
             var p = (off + x) * 4;
             var coloured = paint[p + 3] > 10 &&
@@ -1695,7 +1699,7 @@
       function showCelebration() {
         celebrateEl.classList.add("show");
         celebrateEl.setAttribute("aria-hidden", "false");
-        launchConfetti(150);
+        launchConfetti(100);
         playCelebration();
         setTimeout(function () { playNote(9); }, 520);
         clearTimeout(celebrateTimer);
@@ -1851,8 +1855,8 @@
                 st.milestones[m.at] = true;
                 showBanner(m.text, 2400, m.zy);
                 m.notes.forEach(function (n, j) { playNote(n, j * 0.13); });
-                if (point) burstAt(point.x, point.y, "#ffb020", 14);
-                else burstCenter("#ffb020", 14);
+                if (point) burstAt(point.x, point.y, "#ffb020", 10);
+                else burstCenter("#ffb020", 10);
                 break;
               }
             }
@@ -2212,7 +2216,9 @@
           data[seedIdx + 1] === rgb[1] &&
           data[seedIdx + 2] === rgb[2]
         ) {
-          return; /* already this color */
+          /* already this colour: nothing happens — the completion
+             sparkle is only for finishing a region the first time */
+          return;
         }
 
         pushUndo({ type: "customFill", data: customPaint.toDataURL() });
@@ -2298,21 +2304,26 @@
           if (label) delete doneMap()[label];
           playNote(6);
         } else {
-          /* one tap finished this whole region: sparkle! A region
-             finished for the first time gets the big version and
-             climbs the chime ladder; recolouring sparkles smaller. */
+          /* sparkle only when this tap finishes a region for the
+             first time; recolouring a finished region is quiet */
           var newly = !label || !doneMap()[label];
           if (label) doneMap()[label] = true;
-          celebrateRegionDone({
-            color: paintColor(),
-            cx: fillCount ? fillSumX / fillCount : sx,
-            cy: fillCount ? fillSumY / fillCount : sy,
-            samples: fillSamples,
-            silhouette: label ? silhouetteForLabel(tpl, label)
-              : makeSilhouette(function (x, y) { return visited[y * W + x]; }),
-            areaFrac: fillCount / (W * H),
-            big: newly
-          });
+          if (newly) {
+            var isBackground = !!(label && rd && rd.border[label]);
+            celebrateRegionDone({
+              color: paintColor(),
+              /* the background spans the whole picture, so its little
+                 burst stays at the tap point instead of its centroid,
+                 with no glow or twinkles spread across the screen */
+              cx: isBackground ? sx : (fillCount ? fillSumX / fillCount : sx),
+              cy: isBackground ? sy : (fillCount ? fillSumY / fillCount : sy),
+              samples: isBackground ? [] : fillSamples,
+              silhouette: isBackground ? null
+                : label ? silhouetteForLabel(tpl, label)
+                : makeSilhouette(function (x, y) { return visited[y * W + x]; }),
+              areaFrac: fillCount / (W * H)
+            });
+          }
         }
         scheduleProgress(true, { x: clientX, y: clientY });
       }
@@ -2577,9 +2588,9 @@
         info.tpl = tpl;
         activeRegion = info;
       }
-      /* the moment brushing has coloured most of the region, it counts
+      /* the moment brushing has coloured 85%+ of the region, it counts
          as finished — sparkle right away, mid-stroke, not only when
-         the finger lifts */
+         the finger lifts; below that, brushing is quiet */
       function checkStrokeRegionDone() {
         if (!activeRegion || regionCelebrated) return false;
         if (doneMap()[activeRegion.label]) return false;
@@ -2592,8 +2603,7 @@
           cy: activeRegion.cy,
           samples: activeRegion.samples,
           silhouette: silhouetteForLabel(activeRegion.tpl, activeRegion.label),
-          areaFrac: activeRegion.areaFrac,
-          big: true
+          areaFrac: activeRegion.areaFrac
         });
         return true;
       }
@@ -2727,7 +2737,7 @@
           if (!erasing && paintColor() !== WHITE) checkStrokeRegionDone();
           moveRing(e);
         } else {
-          tapCandidate = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+          tapCandidate = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, t: Date.now() };
           panLast = { x: e.clientX, y: e.clientY };
         }
       });
@@ -2758,13 +2768,13 @@
             strokeTo(canvasPos(e));
             if (activeRegion && !regionCelebrated && !erasing &&
                 paintColor() !== WHITE &&
-                Date.now() - lastRegionCheck > 280) {
+                Date.now() - lastRegionCheck > 180) {
               lastRegionCheck = Date.now();
               checkStrokeRegionDone();
             }
           }
         } else if (tapCandidate && e.pointerId === tapCandidate.id) {
-          if (Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) > 10) {
+          if (Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) > 18) {
             tapCandidate.moved = true;
           }
           if (tapCandidate.moved && view.scale > 1.001 && panLast) {
@@ -2792,10 +2802,9 @@
               if (painting) {
                 hideHint();
                 /* final check: the stroke may have finished the region
-                   between the mid-stroke checks */
-                if (!checkStrokeRegionDone() && !regionCelebrated) {
-                  burstAt(e.clientX, e.clientY, paintColor(), 7);
-                }
+                   between the mid-stroke checks. An ordinary stroke
+                   that does not finish the region gets no effect. */
+                checkStrokeRegionDone();
               } else if (activeRegion &&
                   regionCoverage(activeRegion) < DONE_COVERAGE) {
                 /* erased or whitened below done: finishing it again
@@ -2807,9 +2816,16 @@
             activeRegion = null;
             regionCelebrated = false;
           }
-          if (e.type === "pointerup" && tapCandidate && !tapCandidate.moved &&
-              mode === "fill") {
-            customFloodFill(e.clientX, e.clientY);
+          if (e.type === "pointerup" && tapCandidate && mode === "fill") {
+            /* a short tap whose finger rolled a little still fills
+               (when not zoomed there is no pan to confuse it with) */
+            var tapDist = Math.hypot(e.clientX - tapCandidate.x,
+              e.clientY - tapCandidate.y);
+            if (!tapCandidate.moved ||
+                (view.scale <= 1.001 && tapDist < 34 &&
+                 Date.now() - tapCandidate.t < 700)) {
+              customFloodFill(tapCandidate.x, tapCandidate.y);
+            }
           }
           tapCandidate = null;
           panLast = null;
@@ -3019,8 +3035,8 @@
             setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
             showBanner("存好了！", 2400, "ㄘㄨㄣˊ ㄏㄠˇ ㄌㄜ˙");
             playCelebration();
-            launchConfetti(110);
-            burstCenter("#ffb020", 16);
+            launchConfetti(70);
+            burstCenter("#ffb020", 10);
           })
           .catch(function () {
             showBanner("存不起來，再試一次看看");
